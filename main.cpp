@@ -12,8 +12,8 @@ void display()
         // Red point
         glColor3f(1.0f, 0.0f, 0.0f);
         glVertex2f(0.0f, 0.0f);
-
-        // Green point
+        // Green point  and  what about other
+        // 
         glColor3f(0.0f, 1.0f, 0.0f);
         glVertex2f(-0.5f, 0.5f);
 
