@@ -173,6 +173,13 @@ void Application::reshape(int width, int height) {
 
 void Application::mouse(int button, int state, int x, int y) {
     int glY = windowHeight_ - y;
+    if (onboardingState_ != OnboardingState::Hidden) {
+        if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN) {
+            handleOnboardingMouse(x, glY, glY);
+        }
+        glutPostRedisplay();
+        return;
+    }
     if (button != GLUT_LEFT_BUTTON) return;
 
     if (confirmClear_) {
@@ -442,6 +449,11 @@ void Application::motion(int x, int y) {
 void Application::keyboard(unsigned char key, int x, int y) {
     (void)x;
     (void)y;
+    if (onboardingState_ != OnboardingState::Hidden) {
+        if (key == 27) completeOnboarding();
+        glutPostRedisplay();
+        return;
+    }
     if (key == 27) {
         dragging_ = false;
         polygonVertices_.clear();
@@ -584,10 +596,13 @@ void drawBorder(int x, int y, int width, int height, float r, float g, float b) 
     glEnd();
 }
 
-void drawText(int x, int y, const std::string& text, void* font = GLUT_BITMAP_HELVETICA_12) {
-    (void)font;
+void drawText(int x, int y, const std::string& text,
+              FontWeight weight = FontWeight::Regular, int pixelSize = 14) {
     if (activeFontRenderer) {
-        activeFontRenderer->drawText(x, y, text, 0.957f, 0.961f, 0.969f);
+        GLfloat color[4] = {0.957f, 0.961f, 0.969f, 1.0f};
+        glGetFloatv(GL_CURRENT_COLOR, color);
+        activeFontRenderer->drawText(x, y, text, color[0], color[1], color[2],
+                                     pixelSize, weight, color[3]);
     }
 }
 
