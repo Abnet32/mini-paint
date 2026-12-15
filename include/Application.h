@@ -61,6 +61,9 @@ private:
     void loadOnboardingSettings();
     void saveOnboardingSettings();
     void replayTutorial();
+    Rect tourTargetRect() const;
+    Rect tourPopoverRect() const;
+    void completeOnboarding();
     bool handleOnboardingMouse(int x, int y, int glY);
     void drawOnboarding();
 
