@@ -3,8 +3,8 @@
 Mini Paint is a polished OpenGL 2D drawing application written in C++17 and
 FreeGLUT. It includes manual implementations of the DDA line algorithm,
 Midpoint Circle algorithm, polygon outline construction, and Flood-Fill.
-Interface text is rendered with the installed Lexend Deca font through
-FreeType.
+Interface text uses FreeGLUT's built-in bitmap fonts, with a larger size for
+headings. The application does not load or depend on custom font files.
 
 ## Build
 
@@ -26,6 +26,12 @@ cmake --build build -j
 - Use `+` and `-` to adjust stroke and point sizes.
 - Use the arrow keys to pan and F5 or Ctrl+S to export the PNG.
 - Use the zoom controls in the top toolbar to change the canvas zoom.
+- On first launch, choose Start Tour to follow the interactive walkthrough.
+  Use Help in the toolbar to replay it later; Escape or Skip closes it.
+
+Onboarding completion is saved in
+`$XDG_CONFIG_HOME/mini-paint/settings`, or
+`~/.config/mini-paint/settings` when `XDG_CONFIG_HOME` is unset.
 
 ## Tests
 
@@ -35,5 +41,5 @@ ctest --test-dir build --output-on-failure
 
 ## Dependencies
 
-The project uses FreeGLUT, OpenGL, CMake, libpng, and FreeType. Lexend Deca
-must be discoverable by Fontconfig. No application framework is required.
+The project uses FreeGLUT, OpenGL, CMake, and libpng. No custom font
+installation or application framework is required.

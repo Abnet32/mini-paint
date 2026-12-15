@@ -2,7 +2,6 @@
 
 #include "Canvas.h"
 #include "Shape.h"
-#include "FontRenderer.h"
 #include <vector>
 
 enum class Tool {
@@ -21,6 +20,13 @@ enum class OnboardingState {
     Welcome,
     Tour,
     Hidden
+};
+
+enum class FontWeight {
+    Regular,
+    Medium,
+    SemiBold,
+    Bold
 };
 
 class Application {
@@ -64,7 +70,7 @@ private:
     Rect tourTargetRect() const;
     Rect tourPopoverRect() const;
     void completeOnboarding();
-    bool handleOnboardingMouse(int x, int y, int glY);
+    bool handleOnboardingMouse(int x, int glY);
     void drawOnboarding();
 
     static void displayCallback();
@@ -83,5 +89,4 @@ private:
 
     int windowWidth_ = 1280;
     int windowHeight_ = 800;
-    FontRenderer fontRenderer_;
 };
