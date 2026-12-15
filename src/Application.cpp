@@ -624,13 +624,13 @@ void drawText(int x, int y, const std::string& text,
               FontWeight weight, int pixelSize);
 
 int textWidth(const std::string& text, int pixelSize, FontWeight weight) {
-    (void)weight;
     void* font = pixelSize >= 16 ? GLUT_BITMAP_HELVETICA_18 : GLUT_BITMAP_HELVETICA_12;
     int width = 0;
     for (unsigned char character : text) {
         width += glutBitmapWidth(font, character);
     }
-    return width;
+    return width + (weight == FontWeight::Bold ? 2 :
+                    weight == FontWeight::Regular ? 0 : 1);
 }
 
 void drawOnboardingButton(int x, int y, int width, int height,
@@ -680,14 +680,22 @@ std::vector<std::string> wrapOnboardingText(const std::string& text, int maxWidt
 }
 
 void drawText(int x, int y, const std::string& text,
-              FontWeight weight = FontWeight::Regular, int pixelSize = 14) {
-    (void)weight;
+              FontWeight weight = FontWeight::Medium, int pixelSize = 14) {
     void* font = pixelSize >= 16 ? GLUT_BITMAP_HELVETICA_18 : GLUT_BITMAP_HELVETICA_12;
     int fontHeight = pixelSize >= 16 ? 18 : 12;
-    glRasterPos2i(x, y - fontHeight + 2);
-    for (unsigned char character : text) {
-        glutBitmapCharacter(font, character);
+    auto drawAt = [&](int offsetX, int offsetY) {
+        glRasterPos2i(x + offsetX, y - fontHeight + 2 + offsetY);
+        for (unsigned char character : text) {
+            glutBitmapCharacter(font, character);
+        }
+    };
+
+    drawAt(0, 0);
+    if (weight != FontWeight::Regular) drawAt(1, 0);
+    if (weight == FontWeight::SemiBold || weight == FontWeight::Bold) {
+        drawAt(0, 1);
     }
+    if (weight == FontWeight::Bold) drawAt(1, 1);
 }
 
 }
