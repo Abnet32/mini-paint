@@ -19,8 +19,9 @@ public:
     bool contains(int px, int py) const;
 
     Point toCanvasPoint(int px, int py) const;
-    void drawShape(const Shape& shape) const;
-    void drawFloodFill(const Point& seed, const Color& color) const;
+    Point clampToCanvas(const Point& point) const;
+    void drawShape(Shape& shape) const;
+    std::vector<FillSpan> floodFillSpans(const Point& seed, const Color& color) const;
     void drawRasterPreview(const std::vector<Point>& pixels, const Color& color,
                            int width, bool dashed) const;
 
