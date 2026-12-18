@@ -8,6 +8,12 @@ struct Point {
     int y;
 };
 
+struct FillSpan {
+    int y;
+    int startX;
+    int endX;
+};
+
 enum class ShapeType {
     Point,
     Line,
@@ -22,9 +28,11 @@ enum class ShapeType {
 struct Shape {
     ShapeType type = ShapeType::Point;
     std::vector<Point> points;
+    std::vector<FillSpan> fillSpans;
     Point center{};
     int radius = 0;
     Color color{0.0f, 0.0f, 0.0f};
     int width = 2;
     bool dashed = false;
+    bool fillComputed = false;
 };
