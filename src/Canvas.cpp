@@ -3,6 +3,7 @@
 #include <GL/glut.h>
 #include <queue>
 #include <cstdlib>
+#include <algorithm>
 #include <vector>
 
 bool Rect::contains(int px, int py) const {
@@ -32,8 +33,21 @@ Point Canvas::toCanvasPoint(int px, int py) const {
             static_cast<int>((py - bounds_.y - panY_) / zoom_)};
 }
 
+Point Canvas::clampToCanvas(const Point& point) const {
+    int canvasWidth = std::max(1, static_cast<int>(bounds_.width / zoom_));
+    int canvasHeight = std::max(1, static_cast<int>(bounds_.height / zoom_));
+    return {std::clamp(point.x, 0, canvasWidth - 1),
+            std::clamp(point.y, 0, canvasHeight - 1)};
+}
+
 void Canvas::drawRasterPreview(const std::vector<Point>& pixels, const Color& color,
                                int width, bool dashed) const {
+    GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+    GLint previousScissor[4]{};
+    glGetIntegerv(GL_SCISSOR_BOX, previousScissor);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(bounds_.x, bounds_.y, bounds_.width, bounds_.height);
+
     glColor3f(color.r, color.g, color.b);
     glPointSize(static_cast<float>(width) * zoom_);
     glBegin(GL_POINTS);
@@ -46,9 +60,13 @@ void Canvas::drawRasterPreview(const std::vector<Point>& pixels, const Color& co
         }
     }
     glEnd();
+
+    glScissor(previousScissor[0], previousScissor[1],
+              previousScissor[2], previousScissor[3]);
+    if (!scissorEnabled) glDisable(GL_SCISSOR_TEST);
 }
 
-void Canvas::drawShape(const Shape& shape) const {
+void Canvas::drawShape(Shape& shape) const {
     std::vector<Point> pixels;
 
     switch (shape.type) {
@@ -80,10 +98,34 @@ void Canvas::drawShape(const Shape& shape) const {
         }
         break;
     case ShapeType::Fill:
-        if (!shape.points.empty()) {
-            drawFloodFill(shape.points.front(), shape.color);
+        if (!shape.fillComputed && !shape.points.empty()) {
+            shape.fillSpans = floodFillSpans(shape.points.front(), shape.color);
+            shape.fillComputed = true;
         }
-        break;
+        {
+        GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+        GLint previousScissor[4]{};
+        glGetIntegerv(GL_SCISSOR_BOX, previousScissor);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(bounds_.x, bounds_.y, bounds_.width, bounds_.height);
+        glColor3f(shape.color.r, shape.color.g, shape.color.b);
+        glBegin(GL_QUADS);
+        for (const FillSpan& span : shape.fillSpans) {
+            int x1 = bounds_.x + panX_ + static_cast<int>(span.startX * zoom_);
+            int x2 = bounds_.x + panX_ + static_cast<int>(span.endX * zoom_);
+            int y1 = bounds_.y + panY_ + static_cast<int>(span.y * zoom_);
+            int y2 = bounds_.y + panY_ + static_cast<int>((span.y + 1) * zoom_);
+            glVertex2i(x1, y1);
+            glVertex2i(x2, y1);
+            glVertex2i(x2, y2);
+            glVertex2i(x1, y2);
+        }
+        glEnd();
+        glScissor(previousScissor[0], previousScissor[1],
+                  previousScissor[2], previousScissor[3]);
+        if (!scissorEnabled) glDisable(GL_SCISSOR_TEST);
+        return;
+        }
     }
 
     if (shape.type == ShapeType::Polygon && shape.points.size() > 1) {
@@ -98,10 +140,10 @@ void Canvas::drawShape(const Shape& shape) const {
     drawRasterPreview(pixels, color, shape.width, shape.dashed);
 }
 
-void Canvas::drawFloodFill(const Point& seed, const Color& color) const {
+std::vector<FillSpan> Canvas::floodFillSpans(const Point& seed, const Color& color) const {
     const int width = bounds_.width;
     const int height = bounds_.height;
-    if (seed.x < 0 || seed.x >= width || seed.y < 0 || seed.y >= height) return;
+    if (seed.x < 0 || seed.x >= width || seed.y < 0 || seed.y >= height) return {};
 
     std::vector<unsigned char> pixels(static_cast<size_t>(width * height * 4));
     glReadPixels(bounds_.x, bounds_.y, width, height,
@@ -118,7 +160,7 @@ void Canvas::drawFloodFill(const Point& seed, const Color& color) const {
     int replacementR = static_cast<int>(color.r * 255.0f);
     int replacementG = static_cast<int>(color.g * 255.0f);
     int replacementB = static_cast<int>(color.b * 255.0f);
-    if (targetR == replacementR && targetG == replacementG && targetB == replacementB) return;
+    if (targetR == replacementR && targetG == replacementG && targetB == replacementB) return {};
 
     std::vector<unsigned char> visited(static_cast<size_t>(width * height), 0);
     std::vector<unsigned char> matched(static_cast<size_t>(width * height), 0);
@@ -146,14 +188,16 @@ void Canvas::drawFloodFill(const Point& seed, const Color& color) const {
         pending.push({p.x, p.y + 1});
     }
 
-    glColor3f(color.r, color.g, color.b);
-    glBegin(GL_POINTS);
+    std::vector<FillSpan> spans;
     for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            if (matched[static_cast<size_t>(y * width + x)]) {
-                glVertex2i(bounds_.x + x, bounds_.y + y);
-            }
+        int x = 0;
+        while (x < width) {
+            while (x < width && !matched[static_cast<size_t>(y * width + x)]) ++x;
+            if (x == width) break;
+            int startX = x;
+            while (x < width && matched[static_cast<size_t>(y * width + x)]) ++x;
+            spans.push_back({y, startX, x});
         }
     }
-    glEnd();
+    return spans;
 }
