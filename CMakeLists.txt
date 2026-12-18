@@ -37,3 +37,18 @@ add_executable(algorithm-tests
 target_include_directories(algorithm-tests PRIVATE include)
 add_test(NAME drawing-algorithms COMMAND algorithm-tests)
 
+add_executable(canvas-coordinate-tests
+    tests/canvas_coordinates.cpp
+    src/Canvas.cpp
+    src/DrawingAlgorithms.cpp
+)
+target_include_directories(canvas-coordinate-tests PRIVATE
+    include
+    ${FREEGLUT_INCLUDE_DIRS}
+)
+target_link_libraries(canvas-coordinate-tests PRIVATE
+    OpenGL::GL
+    ${FREEGLUT_LIBRARIES}
+)
+add_test(NAME canvas-coordinates COMMAND canvas-coordinate-tests)
+
