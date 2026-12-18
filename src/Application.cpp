@@ -157,10 +157,41 @@ void Application::reshape(int width, int height) {
 
 void Application::mouse(int button, int state, int x, int y) {
     int glY = windowHeight_ - y;
-    if (onboardingState_ != OnboardingState::Hidden) {
+    if (onboardingState_ == OnboardingState::Tour) {
         if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN) {
             handleOnboardingMouse(x, glY);
         }
+        glutPostRedisplay();
+        return;
+    }
+    if (onboardingState_ == OnboardingState::Welcome &&
+        button == GLUT_LEFT_BUTTON && state == GLUT_DOWN) {
+        int cardWidth = std::min(500, std::max(1, windowWidth_ - 32));
+        int cardHeight = std::min(300, std::max(1, windowHeight_ - 32));
+        int cardX = (windowWidth_ - cardWidth) / 2;
+        int cardY = (windowHeight_ - cardHeight) / 2;
+        bool startTour = pointInRect(x, glY, cardX + 34, cardY + 28, 158, 42);
+        bool skipTour = pointInRect(x, glY, cardX + 218, cardY + 28, 130, 42);
+        if (startTour || skipTour) {
+            handleOnboardingMouse(x, glY);
+            glutPostRedisplay();
+            return;
+        }
+        completeOnboarding();
+    }
+
+    if (button == GLUT_RIGHT_BUTTON && state == GLUT_DOWN &&
+        tool_ == Tool::Polygon) {
+        if (polygonVertices_.size() >= 3) {
+            Shape polygon;
+            polygon.type = ShapeType::Polygon;
+            polygon.points = polygonVertices_;
+            polygon.color = color_;
+            polygon.width = strokeWidth_;
+            polygon.dashed = dashed_;
+            pushShape(polygon);
+        }
+        polygonVertices_.clear();
         glutPostRedisplay();
         return;
     }
@@ -309,10 +340,38 @@ void Application::mouse(int button, int state, int x, int y) {
         return;
     }
 
+    if (state == GLUT_UP) {
+        if (dragging_) {
+            Point point = canvas_.clampToCanvas(canvas_.toCanvasPoint(x, glY));
+            if (tool_ == Tool::Pencil || tool_ == Tool::Eraser) {
+                if (draft_.points.empty() ||
+                    draft_.points.back().x != point.x ||
+                    draft_.points.back().y != point.y) {
+                    draft_.points.push_back(point);
+                }
+            } else if (tool_ == Tool::Line || tool_ == Tool::Rectangle) {
+                if (draft_.points.size() >= 2) draft_.points[1] = point;
+            } else if (tool_ == Tool::Circle) {
+                int dx = point.x - draft_.center.x;
+                int dy = point.y - draft_.center.y;
+                draft_.radius = static_cast<int>(std::sqrt(dx * dx + dy * dy));
+            }
+            if (tool_ == Tool::Pencil || tool_ == Tool::Eraser ||
+                tool_ == Tool::Line || tool_ == Tool::Rectangle ||
+                tool_ == Tool::Circle) {
+                pushShape(draft_);
+            }
+        }
+        dragging_ = false;
+        draft_ = Shape{};
+        glutPostRedisplay();
+        return;
+    }
+
     if (!canvas_.contains(x, glY)) {
         return;
     }
-    Point point = canvas_.toCanvasPoint(x, glY);
+    Point point = canvas_.clampToCanvas(canvas_.toCanvasPoint(x, glY));
     mouseCanvasX_ = point.x;
     mouseCanvasY_ = point.y;
 
@@ -397,14 +456,6 @@ void Application::mouse(int button, int state, int x, int y) {
             dragging_ = false;
             break;
         }
-    } else if (state == GLUT_UP) {
-        if (dragging_ && (tool_ == Tool::Pencil || tool_ == Tool::Eraser ||
-                          tool_ == Tool::Line || tool_ == Tool::Rectangle ||
-                          tool_ == Tool::Circle)) {
-            pushShape(draft_);
-        }
-        dragging_ = false;
-        draft_ = Shape{};
     }
     glutPostRedisplay();
 }
@@ -417,10 +468,14 @@ void Application::motion(int x, int y) {
         mouseCanvasY_ = point.y;
     }
 
-    if (dragging_ && canvas_.contains(x, glY)) {
-        Point point = canvas_.toCanvasPoint(x, glY);
+    if (dragging_) {
+        Point point = canvas_.clampToCanvas(canvas_.toCanvasPoint(x, glY));
         if (tool_ == Tool::Pencil || tool_ == Tool::Eraser) {
-            draft_.points.push_back(point);
+            if (draft_.points.empty() ||
+                draft_.points.back().x != point.x ||
+                draft_.points.back().y != point.y) {
+                draft_.points.push_back(point);
+            }
         } else if (tool_ == Tool::Line || tool_ == Tool::Rectangle) {
             if (draft_.points.size() >= 2) {
                 draft_.points[1] = point;
@@ -511,27 +566,62 @@ void Application::special(int key, int x, int y) {
 
 void Application::savePng() {
     const Rect& bounds = canvas_.bounds();
-    if (bounds.width <= 0 || bounds.height <= 0) return;
+    if (bounds.width <= 0 || bounds.height <= 0) {
+        std::cerr << "Cannot export PNG: canvas has invalid dimensions.\n";
+        return;
+    }
+
+    GLint previousDrawBuffer = GL_BACK;
+    GLint previousReadBuffer = GL_BACK;
+    GLint previousScissor[4]{};
+    GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+    GLfloat previousClearColor[4]{};
+    glGetIntegerv(GL_DRAW_BUFFER, &previousDrawBuffer);
+    glGetIntegerv(GL_READ_BUFFER, &previousReadBuffer);
+    glGetIntegerv(GL_SCISSOR_BOX, previousScissor);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, previousClearColor);
+    glDrawBuffer(GL_BACK);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(bounds.x, bounds.y, bounds.width, bounds.height);
+    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    for (Shape& shape : shapes_) {
+        canvas_.drawShape(shape);
+    }
 
     std::vector<unsigned char> rgba(static_cast<size_t>(bounds.width * bounds.height * 4));
+    glReadBuffer(GL_BACK);
     glReadPixels(bounds.x, bounds.y, bounds.width, bounds.height,
                  GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glDrawBuffer(static_cast<GLenum>(previousDrawBuffer));
+    glReadBuffer(static_cast<GLenum>(previousReadBuffer));
+    glScissor(previousScissor[0], previousScissor[1],
+              previousScissor[2], previousScissor[3]);
+    if (!scissorEnabled) glDisable(GL_SCISSOR_TEST);
+    glClearColor(previousClearColor[0], previousClearColor[1],
+                 previousClearColor[2], previousClearColor[3]);
 
     FILE* file = std::fopen("mini-paint.png", "wb");
-    if (!file) return;
+    if (!file) {
+        std::perror("Cannot export mini-paint.png");
+        return;
+    }
 
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
     if (!png) {
+        std::cerr << "Cannot export PNG: failed to create the libpng writer.\n";
         std::fclose(file);
         return;
     }
     png_infop info = png_create_info_struct(png);
     if (!info) {
+        std::cerr << "Cannot export PNG: failed to create libpng image metadata.\n";
         png_destroy_write_struct(&png, nullptr);
         std::fclose(file);
         return;
     }
     if (setjmp(png_jmpbuf(png))) {
+        std::cerr << "Cannot export PNG: libpng failed while writing the image.\n";
         png_destroy_write_struct(&png, &info);
         std::fclose(file);
         return;
@@ -1013,17 +1103,21 @@ void Application::display() {
     drawRect(canvas_.bounds().x, canvas_.bounds().y,
              canvas_.bounds().width, canvas_.bounds().height, 1.0f, 1.0f, 1.0f);
 
-    for (const Shape& shape : shapes_) {
+    for (Shape& shape : shapes_) {
         canvas_.drawShape(shape);
     }
     if (tool_ == Tool::Polygon && !polygonVertices_.empty()) {
         Shape polygonPreview;
-        polygonPreview.type = ShapeType::Polygon;
+        polygonPreview.type = ShapeType::Freehand;
         polygonPreview.points = polygonVertices_;
         polygonPreview.color = color_;
         polygonPreview.width = strokeWidth_;
         polygonPreview.dashed = dashed_;
         canvas_.drawShape(polygonPreview);
+        std::vector<Point> previewEdge;
+        DrawingAlgorithms::ddaLine(polygonVertices_.back(),
+                                   {mouseCanvasX_, mouseCanvasY_}, previewEdge);
+        canvas_.drawRasterPreview(previewEdge, color_, strokeWidth_, dashed_);
     }
     if (dragging_) {
         canvas_.drawShape(draft_);
@@ -1103,12 +1197,34 @@ void Application::display() {
     drawText(470, 9, zoomStatus);
 
     glColor3f(0.631f, 0.655f, 0.702f);
-    if (tool_ == Tool::Polygon) {
-        drawText(windowWidth_ - 500, 9, "Polygon: click vertices, Enter closes");
-    } else if (tool_ == Tool::Circle) {
-        drawText(windowWidth_ - 500, 9, "Circle: drag from center to radius");
-    } else {
-        drawText(windowWidth_ - 500, 9, "Left click or drag to draw | Esc cancels");
+    switch (tool_) {
+    case Tool::Point:
+        drawText(windowWidth_ - 500, 9, "Click the canvas to place a point");
+        break;
+    case Tool::Line:
+        drawText(windowWidth_ - 500, 9, "Drag between the line endpoints");
+        break;
+    case Tool::Circle:
+        drawText(windowWidth_ - 500, 9, "Drag from the center to set radius");
+        break;
+    case Tool::Rectangle:
+        drawText(windowWidth_ - 500, 9, "Drag between opposite corners");
+        break;
+    case Tool::Polygon:
+        drawText(windowWidth_ - 500, 9, "Click vertices; right-click or Enter to finish");
+        break;
+    case Tool::Fill:
+        drawText(windowWidth_ - 500, 9, "Click a canvas area to fill it");
+        break;
+    case Tool::Eraser:
+        drawText(windowWidth_ - 500, 9, "Drag across a stroke to erase it");
+        break;
+    case Tool::Pencil:
+        drawText(windowWidth_ - 500, 9, "Drag on the canvas to draw freely");
+        break;
+    case Tool::Select:
+        drawText(windowWidth_ - 500, 9, "Click a shape, then Delete to remove");
+        break;
     }
 
     if (confirmClear_) {
